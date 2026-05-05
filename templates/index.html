@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0f172a">
+<title>תזכורות</title>
+
+<!-- PWA -->
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/favicon.png">
+<!-- iOS support (harmless on Android) -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="תזכורות">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --border: #334155;
+    --accent: #22c55e;
+    --accent-rec: #ef4444;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --pending: #fbbf24;
+    --sent: #22c55e;
+    --failed: #ef4444;
+    --cancelled: #64748b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100vh;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 480px; margin: 0 auto; padding: 18px 16px 80px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  .test-btn {
+    background: transparent; border: 1px solid var(--border);
+    color: var(--muted); border-radius: 999px; padding: 6px 12px;
+    font-size: 12px; cursor: pointer;
+  }
+
+  /* User segmented toggle */
+  .user-toggle {
+    display: flex; background: var(--card); border-radius: 999px;
+    padding: 4px; gap: 4px; border: 1px solid var(--border);
+  }
+  .user-toggle button {
+    flex: 1; background: transparent; border: none; color: var(--muted);
+    padding: 10px 14px; border-radius: 999px; font-size: 15px; font-weight: 600;
+    cursor: pointer; transition: background .15s, color .15s;
+  }
+  .user-toggle button.active {
+    background: var(--accent); color: #052e16;
+  }
+
+  .mic-area {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 14px; padding: 14px 0 6px;
+  }
+  .mic-row {
+    display: flex; align-items: center; justify-content: center;
+    gap: 24px;
+  }
+  .cancel-rec, .cancel-spacer {
+    width: 56px; height: 56px;
+  }
+  .cancel-rec {
+    border: 2px solid var(--border); background: transparent; color: var(--muted);
+    border-radius: 50%; font-size: 24px; cursor: pointer;
+    display: none; align-items: center; justify-content: center;
+    transition: background .15s, color .15s, transform .1s;
+  }
+  .cancel-rec.visible { display: flex; }
+  .cancel-rec:active { transform: scale(.94); background: rgba(239,68,68,.15); color: #fca5a5; border-color: var(--accent-rec); }
+  button.mic {
+    width: 140px; height: 140px; border-radius: 50%;
+    border: none; background: var(--accent); color: #052e16;
+    font-size: 60px; cursor: pointer;
+    transition: transform .15s, background .2s;
+    box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  }
+  button.mic:active { transform: scale(.96); }
+  button.mic.recording {
+    background: var(--accent-rec); color: #fff;
+    animation: pulse 1.1s infinite;
+  }
+  button.mic.busy { background: #475569; color: #cbd5e1; cursor: progress; }
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,.55); }
+    50%     { box-shadow: 0 0 0 22px rgba(239,68,68,0); }
+  }
+  .status { color: var(--muted); font-size: 14px; min-height: 20px; text-align: center; }
+
+  .text-row {
+    display: flex; gap: 8px; align-items: stretch;
+    margin: 0;
+  }
+  .text-row input[type=text] {
+    flex: 1; min-width: 0;
+    padding: 11px 14px; font-size: 15px;
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--border); border-radius: 12px;
+    outline: none;
+  }
+  .text-row input[type=text]:focus { border-color: var(--accent); }
+  .text-row button {
+    background: var(--accent); color: #052e16; border: none;
+    border-radius: 12px; padding: 0 18px; font-size: 14px; font-weight: 600;
+    cursor: pointer; min-width: 60px;
+  }
+  .text-row button:disabled { opacity: .5; cursor: not-allowed; }
+
+  /* Channel chip group (WhatsApp / SMS / Call) */
+  .channel-chips {
+    display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
+  }
+  .channel-chips button {
+    background: var(--card); border: 1px solid var(--border); color: var(--muted);
+    padding: 8px 14px; border-radius: 999px; font-size: 13px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .channel-chips button.active {
+    background: var(--accent); color: #052e16; border-color: var(--accent); font-weight: 600;
+  }
+  .channel-chips button:disabled { opacity: .4; cursor: not-allowed; }
+  .channel-icon { font-size: 14px; line-height: 1; }
+
+  .actions { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .gcal-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(255,255,255,.08); border: 1px solid var(--border);
+    color: var(--text); text-decoration: none;
+    padding: 5px 10px; border-radius: 999px; font-size: 12px;
+    transition: background .15s;
+  }
+  .gcal-btn:active, .gcal-btn:hover { background: rgba(255,255,255,.16); }
+  .last-result .gcal-btn {
+    background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.2);
+    color: #d1fae5;
+  }
+
+  .card { background: var(--card); border-radius: 14px; padding: 14px 16px; }
+  .card h2 {
+    margin: 0 0 10px; font-size: 13px; color: var(--muted);
+    font-weight: 500; text-transform: uppercase; letter-spacing: .5px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .card h2 .count { font-size: 12px; color: var(--muted); font-weight: 400; }
+
+  .last-result {
+    background: linear-gradient(180deg, #064e3b 0%, #052e16 100%);
+    border-right: 4px solid var(--accent);
+    padding: 14px; border-radius: 10px;
+  }
+  .last-result .reminder { font-size: 17px; font-weight: 600; }
+  .last-result .when { font-size: 14px; color: #86efac; margin-top: 4px; }
+  .last-result .raw  { font-size: 12px; color: #6ee7b7; margin-top: 8px; opacity: .8; }
+  .last-result .user-tag {
+    display: inline-block; background: rgba(255,255,255,.15); color: #d1fae5;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; margin-bottom: 6px;
+  }
+
+  .reminder-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 11px 0; border-bottom: 1px solid var(--border); gap: 10px;
+  }
+  .reminder-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .reminder-item:first-child { padding-top: 0; }
+  .reminder-item .text { font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .reminder-item .when { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .reminder-item button.done {
+    background: transparent; border: 1.5px solid var(--border); color: var(--muted);
+    border-radius: 50%; width: 32px; height: 32px; padding: 0;
+    cursor: pointer; font-size: 16px; line-height: 1;
+    flex-shrink: 0; transition: background .15s, color .15s, border-color .15s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .reminder-item button.done:hover,
+  .reminder-item button.done:active {
+    background: var(--accent); color: #052e16; border-color: var(--accent);
+  }
+  .empty { color: var(--muted); font-size: 14px; padding: 6px 0; }
+  .quick-adds {
+    display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 6px;
+  }
+  .quick-add {
+    background: rgba(34, 197, 94, .12); color: var(--accent);
+    border: 1px solid rgba(34, 197, 94, .35);
+    padding: 7px 14px; border-radius: 999px; font-size: 13px;
+    cursor: pointer;
+  }
+  .quick-add:active { background: rgba(34, 197, 94, .25); }
+  .empty-hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+  .status-dot {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .status-pending   { background: var(--pending); box-shadow: 0 0 6px var(--pending); }
+  .status-sent      { background: var(--sent); }
+  .status-failed    { background: var(--failed); }
+  .status-cancelled { background: var(--cancelled); }
+  .item-pending   { opacity: 1; }
+  .item-sent      { opacity: .82; }
+  .item-failed    { opacity: .9; }
+  .item-cancelled { opacity: .55; text-decoration: line-through; }
+
+  .error {
+    background: #450a0a; color: #fecaca; border-right: 4px solid #ef4444;
+    padding: 12px; border-radius: 8px; font-size: 14px;
+  }
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: #1e293b; color: #f1f5f9; padding: 10px 18px; border-radius: 999px;
+    font-size: 14px; box-shadow: 0 8px 20px rgba(0,0,0,.4);
+    opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 100;
+    border: 1px solid var(--border);
+  }
+  .toast.show { opacity: 1; }
+
+  /* Edit button (inline ✏️) */
+  .reminder-item button.edit {
+    background: transparent; border: 1.5px solid var(--border); color: var(--muted);
+    border-radius: 50%; width: 32px; height: 32px; padding: 0;
+    cursor: pointer; font-size: 14px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .reminder-item button.edit:active { background: rgba(255,255,255,.06); }
+  .reminder-item .row-actions { display: flex; gap: 6px; }
+
+  /* Edit modal */
+  .modal-back {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55);
+    display: none; align-items: flex-end; justify-content: center;
+    z-index: 200;
+  }
+  .modal-back.open { display: flex; }
+  .modal {
+    background: var(--card); border-radius: 16px 16px 0 0;
+    width: 100%; max-width: 480px; padding: 18px 16px 24px;
+    border-top: 1px solid var(--border);
+    max-height: 85vh; overflow-y: auto;
+  }
+  .modal h3 { margin: 0 0 14px; font-size: 16px; }
+  .modal label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  .modal input, .modal select {
+    width: 100%; padding: 10px 12px; font-size: 15px;
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px; outline: none;
+  }
+  .modal input:focus, .modal select:focus { border-color: var(--accent); }
+  .modal .modal-btns { display: flex; gap: 8px; margin-top: 16px; }
+  .modal .modal-btns button {
+    flex: 1; padding: 12px; font-size: 14px; font-weight: 600;
+    border-radius: 10px; cursor: pointer; border: none;
+  }
+  .modal .modal-btns .cancel-btn {
+    background: transparent; color: var(--text); border: 1px solid var(--border);
+  }
+  .modal .modal-btns .save-btn { background: var(--accent); color: #052e16; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🎙️ תזכורות</h1>
+    <div style="display:flex;gap:6px;">
+      <button class="test-btn" id="installBtn" style="display:none;background:var(--accent);color:#052e16;border-color:var(--accent);">התקן</button>
+      <button class="test-btn" id="summaryBtn" title="סיכום היום">📋</button>
+      <button class="test-btn" id="testBtn">בדיקה</button>
+      <form method="POST" action="/logout" style="margin:0;">
+        <button class="test-btn" type="submit" title="יציאה">⎋</button>
+      </form>
+    </div>
+  </header>
+
+  <div class="user-toggle" id="userToggle">
+    {% for u in users %}
+    <button data-user="{{ u }}">{{ u }}</button>
+    {% endfor %}
+  </div>
+
+  {% if channels|length > 1 %}
+  <div class="channel-chips" id="channelChips">
+    {% if 'push' in channels %}<button data-channel="push"><span class="channel-icon">🔔</span>התראה</button>{% endif %}
+    {% if 'whatsapp' in channels %}<button data-channel="whatsapp"><span class="channel-icon">💬</span>WhatsApp</button>{% endif %}
+    {% if 'voice_note' in channels %}<button data-channel="voice_note"><span class="channel-icon">🎤</span>קולית</button>{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="mic-area">
+    <div class="mic-row">
+      <button id="cancelBtn" class="cancel-rec" aria-label="ביטול הקלטה" title="ביטול הקלטה">✕</button>
+      <button id="mic" class="mic" aria-label="הקלטה">🎤</button>
+      <span class="cancel-spacer"></span>
+    </div>
+    <div id="status" class="status">לחצו והשמיעו או הקלידו תזכורת</div>
+  </div>
+
+  <form class="text-row" id="textForm" autocomplete="off">
+    <input type="text" id="textInput" placeholder="או הקלידו: לקנות חלב מחר ב-9" dir="rtl" />
+    <button type="submit" id="textSend" aria-label="שלח">שלח</button>
+  </form>
+
+  <div id="result"></div>
+
+  <div class="card">
+    <h2>תזכורות <span class="count" id="listCount"></span></h2>
+    <div id="list"><div class="empty">טוען…</div></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- Edit reminder modal -->
+<div class="modal-back" id="editBack">
+  <div class="modal" id="editModal">
+    <h3>עריכת תזכורת</h3>
+    <label for="editText">תיאור</label>
+    <input type="text" id="editText" dir="rtl">
+    <label for="editWhen">תאריך ושעה</label>
+    <input type="datetime-local" id="editWhen">
+    <label for="editUser">עבור</label>
+    <select id="editUser">
+      {% for u in users %}<option value="{{ u }}">{{ u }}</option>{% endfor %}
+    </select>
+    <label for="editChannel">ערוץ</label>
+    <select id="editChannel">
+      <option value="push">🔔 התראה</option>
+      <option value="whatsapp">💬 WhatsApp</option>
+      <option value="voice_note">🎤 הודעה קולית</option>
+    </select>
+    <div class="modal-btns">
+      <button type="button" class="cancel-btn" id="editCancel">ביטול</button>
+      <button type="button" class="save-btn" id="editSave">שמור</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const USERS = {{ users|tojson }};
+const DEFAULT_USER = {{ default_user|tojson }};
+
+const micBtn    = document.getElementById('mic');
+const cancelBtn = document.getElementById('cancelBtn');
+const textForm  = document.getElementById('textForm');
+const textInput = document.getElementById('textInput');
+const textSend  = document.getElementById('textSend');
+const statusEl  = document.getElementById('status');
+const resultEl  = document.getElementById('result');
+const listEl    = document.getElementById('list');
+const listCnt   = document.getElementById('listCount');
+const toastEl   = document.getElementById('toast');
+const testBtn   = document.getElementById('testBtn');
+const toggle    = document.getElementById('userToggle');
+const chips     = document.getElementById('channelChips');  // null when only one channel
+
+const CHANNELS = {{ channels|tojson }};
+const CHANNEL_ICONS = { whatsapp: '💬', voice_note: '🎤', push: '🔔' };
+const CHANNEL_LABELS_HE = { whatsapp: 'WhatsApp', voice_note: 'הודעה קולית', push: 'התראה' };
+
+let mediaRecorder = null;
+let chunks = [];
+let recording = false;
+let recordingCancelled = false;
+let currentUser = localStorage.getItem('reminder_user') || DEFAULT_USER;
+if (!USERS.includes(currentUser)) currentUser = DEFAULT_USER;
+// Bumped key to v2 so previously-stored 'whatsapp' default is flushed in favour
+// of the new push default. Drop the stale key while we're here.
+localStorage.removeItem('reminder_channel');
+let currentChannel = localStorage.getItem('reminder_channel_v2') || CHANNELS[0];
+if (!CHANNELS.includes(currentChannel)) currentChannel = CHANNELS[0];
+
+function setChannel(ch) {
+  if (!CHANNELS.includes(ch)) ch = CHANNELS[0];
+  currentChannel = ch;
+  localStorage.setItem('reminder_channel_v2', ch);
+  if (chips) {
+    chips.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', b.dataset.channel === ch);
+    });
+  }
+}
+if (chips) {
+  chips.querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => setChannel(b.dataset.channel));
+  });
+}
+setChannel(currentChannel);
+
+// Last result panel is per-user. Holds {user, html} or null.
+let lastResult = null;
+
+function renderLastResult() {
+  if (lastResult && lastResult.user === currentUser) {
+    resultEl.innerHTML = lastResult.html;
+  } else {
+    resultEl.innerHTML = '';
+  }
+}
+
+function setUser(u) {
+  currentUser = u;
+  localStorage.setItem('reminder_user', u);
+  toggle.querySelectorAll('button').forEach(b => {
+    b.classList.toggle('active', b.dataset.user === u);
+  });
+  renderLastResult();
+  loadList();
+}
+
+toggle.querySelectorAll('button').forEach(b => {
+  b.addEventListener('click', () => setUser(b.dataset.user));
+});
+setUser(currentUser);
+
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  setTimeout(() => toastEl.classList.remove('show'), 2400);
+}
+
+micBtn.addEventListener('click', async () => {
+  if (micBtn.classList.contains('busy')) return;
+  if (recording) { mediaRecorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    chunks = [];
+    recordingCancelled = false;
+    let mime = '';
+    for (const c of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']) {
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported(c)) { mime = c; break; }
+    }
+    mediaRecorder = mime ? new MediaRecorder(stream, { mimeType: mime })
+                         : new MediaRecorder(stream);
+    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+    mediaRecorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      micBtn.classList.remove('recording');
+      cancelBtn.classList.remove('visible');
+      recording = false;
+      if (recordingCancelled) {
+        statusEl.textContent = 'ההקלטה בוטלה';
+        return;  // Discard, don't upload.
+      }
+      const type = chunks[0]?.type || mime || 'audio/webm';
+      const blob = new Blob(chunks, { type });
+      await upload(blob, type);
+    };
+    mediaRecorder.start();
+    recording = true;
+    micBtn.classList.add('recording');
+    cancelBtn.classList.add('visible');
+    statusEl.textContent = `מקליט עבור ${currentUser} (${CHANNEL_LABELS_HE[currentChannel]})… לחצו על המיקרופון לסיום או על ✕ לביטול`;
+  } catch (err) {
+    statusEl.innerHTML = '';
+    resultEl.innerHTML = `<div class="error">לא ניתן לגשת למיקרופון: ${escapeHtml(err.message)}</div>`;
+  }
+});
+
+cancelBtn.addEventListener('click', () => {
+  if (!recording) return;
+  recordingCancelled = true;
+  mediaRecorder.stop();   // triggers onstop, which sees the flag and skips upload
+});
+
+// Shared submitter — voice and text both end up here.
+async function submitReminder(fd) {
+  micBtn.classList.add('busy');
+  statusEl.textContent = 'מעבד…';
+  try {
+    const res = await fetch('/api/reminder', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) {
+      const tx = data.transcription ? `<div class="raw">תמלול: ${escapeHtml(data.transcription)}</div>` : '';
+      resultEl.innerHTML = `<div class="error">${escapeHtml(data.error || 'שגיאה')}${tx}</div>`;
+      statusEl.textContent = '';
+    } else if (data.kind === 'query') {
+      // Voice asked "what do I have today/tomorrow" — show summary text and play audio.
+      showSummaryCard(data.summary, data.transcription);
+      statusEl.textContent = `סיכום ${data.range === 'tomorrow' ? 'מחר' : 'היום'} ✓`;
+      if (data.audio_url) {
+        try {
+          const audio = new Audio(data.audio_url);
+          audio.play().catch(err => console.warn('audio play blocked:', err));
+        } catch (err) { console.warn('audio init failed:', err); }
+      }
+    } else {
+      showResult(data);
+      let label = data.immediate ? 'נשלח עכשיו ✓'
+                : data.recurrence_rule ? 'נוסף לוח חוזר ✓'
+                : 'תוזמן בהצלחה ✓';
+      if (data.user && data.user !== currentUser) label += ` (עבור ${data.user})`;
+      statusEl.textContent = label;
+      loadList();
+    }
+  } catch (err) {
+    resultEl.innerHTML = `<div class="error">שגיאה: ${escapeHtml(err.message)}</div>`;
+    statusEl.textContent = '';
+  } finally {
+    micBtn.classList.remove('busy');
+  }
+}
+
+function showSummaryCard(summary, transcription) {
+  const lines = (summary.body || '').split('\n').map(escapeHtml).join('<br>');
+  const transHtml = transcription
+    ? `<div class="raw">תמלול: ${escapeHtml(transcription)}</div>` : '';
+  const html = `
+    <div class="last-result">
+      <div class="reminder">${escapeHtml(summary.title || 'סיכום')}</div>
+      <div class="when" style="white-space:pre-wrap;line-height:1.6;">${lines}</div>
+      ${transHtml}
+    </div>`;
+  // Belongs to this user; renderLastResult already filters per-user.
+  lastResult = { user: summary.user || currentUser, html };
+  renderLastResult();
+}
+
+async function upload(blob, type) {
+  const ext = type.includes('mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm';
+  const fd = new FormData();
+  fd.append('audio', blob, 'rec.' + ext);
+  fd.append('user', currentUser);
+  fd.append('channel', currentChannel);
+  await submitReminder(fd);
+}
+
+// Text-input form: typed reminder, no audio.
+textForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = textInput.value.trim();
+  if (!text) return;
+  textSend.disabled = true;
+  const fd = new FormData();
+  fd.append('text', text);
+  fd.append('user', currentUser);
+  fd.append('channel', currentChannel);
+  await submitReminder(fd);
+  textInput.value = '';
+  textSend.disabled = false;
+  textInput.focus();
+});
+
+function fmtWhen(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleString('he-IL', {
+    weekday: 'short', day: '2-digit', month: '2-digit',
+    hour: '2-digit', minute: '2-digit'
+  });
+}
+
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+
+// Humanize a recurrence rule + ISO when into Hebrew, e.g.:
+//   ("daily",        "...T09:00:00") → "🔁 כל יום בשעה 09:00"
+//   ("weekly:MO,TH", "...T10:30:00") → "🔁 כל שני, חמישי בשעה 10:30"
+//   ("monthly:15",   "...T12:00:00") → "🔁 ב-15 לכל חודש בשעה 12:00"
+const HE_DAYS = { SU:'ראשון', MO:'שני', TU:'שלישי', WE:'רביעי', TH:'חמישי', FR:'שישי', SA:'שבת' };
+function fmtRecurrence(rule, iso) {
+  if (!rule) return '';
+  const t = iso ? new Date(iso) : null;
+  const time = t ? t.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : '';
+  const at = time ? ` בשעה ${time}` : '';
+  if (rule === 'daily') return `🔁 כל יום${at}`;
+  if (rule.startsWith('weekly:')) {
+    const days = rule.slice(7).split(',').map(d => HE_DAYS[d] || d).join(', ');
+    return `🔁 כל יום ${days}${at}`;
+  }
+  if (rule.startsWith('monthly:')) {
+    const dom = rule.slice(8);
+    return `🔁 ב-${dom} לכל חודש${at}`;
+  }
+  return `🔁 ${rule}`;
+}
+
+// Build a calendar button.
+//   • Android (Chrome): a Chrome intent URI that opens the Google Calendar
+//     APP directly (one tap, no download). Falls back to the web URL if the
+//     app isn't installed. Google Calendar is pre-installed on Samsung and
+//     syncs with Samsung Calendar via your Google account.
+//   • iOS / desktop: link to /api/reminders/<id>/ics — browser hands the file
+//     to Apple Calendar / Outlook / whichever default app.
+function gcalButton(reminderId, hasTime, text, isoStart) {
+  if (!reminderId || !hasTime) return '';
+  const url = buildCalendarUrl(reminderId, text, isoStart);
+  // data-cal-hint marker so a delegated click handler shows the "tap the
+  // download notification" hint when the .ics actually starts downloading.
+  return `<a class="gcal-btn" href="${url}" data-cal-hint="1" title="הוסף ליומן">📅 ליומן</a>`;
+}
+
+// Delegated handler: any time a .gcal-btn is clicked, show a short toast
+// telling the user what to do next with the .ics download.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a.gcal-btn[data-cal-hint]');
+  if (!a) return;
+  if (IS_ANDROID) {
+    toast('ההורדה החלה — פתחו את ההתראה ובחרו אפליקציית יומן');
+  } else if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+    toast('פתחו את הקובץ שהורד כדי להוסיף ליומן');
+  }
+});
+
+function buildCalendarUrl(reminderId /*, text, isoStart */) {
+  // Always use the .ics download — most reliable across browsers/PWAs/devices.
+  // (Chrome silently drops intent: URIs in many setups, so we don't fight it.)
+  return `/api/reminders/${reminderId}/ics`;
+}
+
+function showResult(d) {
+  let whenLabel;
+  if (d.recurrence_rule) {
+    whenLabel = fmtRecurrence(d.recurrence_rule, d.when);
+  } else if (d.immediate) {
+    whenLabel = '⚡ נשלח עכשיו';
+  } else {
+    whenLabel = fmtWhen(d.when);
+  }
+  const ch = d.channel || 'whatsapp';
+  const chTag = `<span class="channel-icon" title="${escapeHtml(CHANNEL_LABELS_HE[ch] || ch)}">${CHANNEL_ICONS[ch] || ''}</span>`;
+  const userTag = d.user
+    ? `<div class="user-tag">${chTag} עבור ${escapeHtml(d.user)}</div>` : '';
+  // Calendar button only for one-off scheduled reminders (recurring doesn't
+  // map cleanly to a single calendar event without RRULE support).
+  const calBtn = d.recurrence_rule ? '' : gcalButton(d.id, d.when, d.reminder, d.when);
+  const html = `
+    <div class="last-result">
+      ${userTag}
+      <div class="reminder">${escapeHtml(d.reminder)}</div>
+      <div class="when">${whenLabel}</div>
+      ${calBtn ? `<div class="actions">${calBtn}</div>` : ''}
+      <div class="raw">תמלול גולמי: ${escapeHtml(d.transcription)}</div>
+    </div>`;
+  // Store per-user so switching tabs doesn't show another user's reminder.
+  lastResult = { user: d.user || currentUser, html };
+  renderLastResult();
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  })[c]);
+}
+
+function statusLabel(it) {
+  if (it.recurrence_rule && it.status === 'pending') {
+    // Recurring rows stay 'pending' across fires — show the schedule.
+    return fmtRecurrence(it.recurrence_rule, it.when);
+  }
+  if (it.status === 'pending') return fmtWhen(it.when);
+  if (it.status === 'sent') {
+    return (it.immediate ? '⚡ נשלח ' : 'נשלח ') + fmtWhen(it.sent_at || it.when);
+  }
+  if (it.status === 'failed')    return 'נכשל ' + fmtWhen(it.sent_at || it.created_at);
+  if (it.status === 'cancelled') return 'בוטל ' + fmtWhen(it.created_at);
+  return '';
+}
+
+async function loadList() {
+  try {
+    const res = await fetch('/api/reminders?user=' + encodeURIComponent(currentUser));
+    const items = await res.json();
+    listCnt.textContent = items.length ? `(${items.length})` : '';
+    if (!items.length) {
+      // Friendly empty state with quick-add chips that pre-fill the text input.
+      const quickAdds = [
+        'בעוד שעה',
+        'מחר בבוקר',
+        'הערב',
+        'כל יום ב-9',
+      ];
+      listEl.innerHTML = `
+        <div class="empty">אין תזכורות עבור ${escapeHtml(currentUser)}</div>
+        <div class="quick-adds">
+          ${quickAdds.map(q => `<button type="button" class="quick-add" data-prefix="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}
+        </div>
+        <div class="empty-hint">הקליקו על אחד מהכפתורים, או לחצו על המיקרופון</div>`;
+      listEl.querySelectorAll('.quick-add').forEach(b => {
+        b.addEventListener('click', () => {
+          const prefix = b.dataset.prefix;
+          textInput.value = prefix + ' ';
+          textInput.focus();
+          // Move caret to end so user just keeps typing the action.
+          textInput.setSelectionRange(textInput.value.length, textInput.value.length);
+        });
+      });
+      return;
+    }
+    listEl.innerHTML = items.map(it => {
+      const title = it.status === 'pending' ? 'סמן כבוצע (לא יישלח)' : 'הסר מהרשימה';
+      const ch = it.channel || 'whatsapp';
+      const chIcon = CHANNEL_ICONS[ch] || '';
+      const chLabel = CHANNEL_LABELS_HE[ch] || ch;
+      return `
+      <div class="reminder-item item-${it.status}" data-id="${it.id}">
+        <div style="flex:1;">
+          <div class="text">
+            <span class="status-dot status-${it.status}"></span>
+            <span class="channel-icon" title="${escapeHtml(chLabel)}">${chIcon}</span>
+            ${escapeHtml(it.reminder)}
+          </div>
+          <div class="when">${escapeHtml(statusLabel(it))}${it.error ? ' — ' + escapeHtml(it.error) : ''}</div>
+          ${(() => {
+            const t = it.when || it.sent_at || it.created_at;
+            return t ? `<div class="actions">${gcalButton(it.id, t, it.reminder, t)}</div>` : '';
+          })()}
+        </div>
+        <div class="row-actions">
+          ${it.status === 'pending' ? `<button class="edit" data-id="${it.id}" title="ערוך" aria-label="ערוך">✏️</button>` : ''}
+          <button class="done" data-id="${it.id}" title="${title}" aria-label="${title}">✓</button>
+        </div>
+      </div>`;
+    }).join('');
+    listEl.querySelectorAll('button.done').forEach(b => {
+      b.addEventListener('click', async () => {
+        const item = b.closest('.reminder-item');
+        if (item) item.style.transition = 'opacity .2s'; if (item) item.style.opacity = '0.2';
+        try {
+          await fetch('/api/reminders/' + b.dataset.id, { method: 'DELETE' });
+        } catch (_) {}
+        loadList();
+      });
+    });
+    listEl.querySelectorAll('button.edit').forEach(b => {
+      b.addEventListener('click', () => {
+        const item = items.find(x => x.id === b.dataset.id);
+        if (item) openEditModal(item);
+      });
+    });
+  } catch {
+    listEl.innerHTML = '<div class="error">שגיאה בטעינה</div>';
+  }
+}
+
+testBtn.addEventListener('click', async () => {
+  testBtn.disabled = true;
+  testBtn.textContent = 'שולח…';
+  try {
+    const qs = `?user=${encodeURIComponent(currentUser)}&channel=${encodeURIComponent(currentChannel)}`;
+    const res = await fetch('/api/test-whatsapp' + qs, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) {
+      const f = data.final || {};
+      toast(`נשלח ל-${currentUser} → ${f.status || 'queued'}` +
+            (f.error_code ? ` (err ${f.error_code})` : ''));
+    } else {
+      toast('שגיאה: ' + (data.error || ''));
+    }
+  } catch (e) {
+    toast('שגיאה: ' + e.message);
+  } finally {
+    testBtn.disabled = false;
+    testBtn.textContent = 'בדיקה';
+  }
+});
+
+// Summary button — fetches today's reminders and shows them as text (no audio).
+const summaryBtn = document.getElementById('summaryBtn');
+summaryBtn.addEventListener('click', async () => {
+  summaryBtn.disabled = true;
+  try {
+    const res = await fetch(`/api/summary?user=${encodeURIComponent(currentUser)}&range=today`);
+    const data = await res.json();
+    if (!res.ok) {
+      toast('שגיאה: ' + (data.error || 'unknown'));
+      return;
+    }
+    showSummaryCard(data, null);
+    statusEl.textContent = 'סיכום היום ✓';
+  } catch (err) {
+    toast('שגיאה: ' + err.message);
+  } finally {
+    summaryBtn.disabled = false;
+  }
+});
+
+loadList();
+setInterval(loadList, 15000); // refresh every 15s
+
+// ---------- Edit reminder modal ----------
+const editBack    = document.getElementById('editBack');
+const editText    = document.getElementById('editText');
+const editWhen    = document.getElementById('editWhen');
+const editUser    = document.getElementById('editUser');
+const editChannel = document.getElementById('editChannel');
+const editCancel  = document.getElementById('editCancel');
+const editSave    = document.getElementById('editSave');
+let editingId = null;
+
+function isoToLocalInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  // <input type="datetime-local"> wants 'YYYY-MM-DDTHH:MM' in local time.
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function openEditModal(it) {
+  editingId = it.id;
+  editText.value = it.reminder || '';
+  editWhen.value = isoToLocalInput(it.when);
+  editUser.value = USERS.includes(it.user) ? it.user : currentUser;
+  editChannel.value = CHANNELS.includes(it.channel) ? it.channel : 'push';
+  editBack.classList.add('open');
+  editText.focus();
+}
+
+function closeEditModal() {
+  editBack.classList.remove('open');
+  editingId = null;
+}
+
+editCancel.addEventListener('click', closeEditModal);
+editBack.addEventListener('click', e => { if (e.target === editBack) closeEditModal(); });
+
+editSave.addEventListener('click', async () => {
+  if (!editingId) return;
+  const payload = {
+    text: editText.value.trim(),
+    user: editUser.value,
+    channel: editChannel.value,
+  };
+  // datetime-local gives local time without TZ — append the local offset so server parses correctly.
+  if (editWhen.value) {
+    const local = new Date(editWhen.value);
+    payload.when = local.toISOString();
+  } else {
+    payload.when = null;
+  }
+  editSave.disabled = true;
+  try {
+    const res = await fetch('/api/reminders/' + editingId, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast('שגיאה: ' + (data.error || 'unknown'));
+      return;
+    }
+    closeEditModal();
+    loadList();
+    toast('עודכן ✓');
+  } catch (err) {
+    toast('שגיאה: ' + err.message);
+  } finally {
+    editSave.disabled = false;
+  }
+});
+
+// ---------- PWA install (Chrome/Android) ----------
+const installBtn = document.getElementById('installBtn');
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstall = e;
+  installBtn.style.display = 'inline-block';
+});
+installBtn.addEventListener('click', async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  const { outcome } = await deferredInstall.userChoice;
+  if (outcome === 'accepted') installBtn.style.display = 'none';
+  deferredInstall = null;
+});
+window.addEventListener('appinstalled', () => {
+  installBtn.style.display = 'none';
+});
+
+// ---------- Service worker + Web Push subscription ----------
+let swReg = null;
+const PUSH_SUPPORTED = 'serviceWorker' in navigator && 'PushManager' in window;
+
+if (PUSH_SUPPORTED) {
+  window.addEventListener('load', async () => {
+    try {
+      swReg = await navigator.serviceWorker.register('/sw.js');
+      // Don't auto-resubscribe on load — that used to silently bind this
+      // device to whoever's tab happened to be selected. The user must
+      // explicitly tap the 🔔 chip to (re)bind a device to a user.
+    } catch (err) {
+      console.warn('SW registration failed:', err);
+    }
+  });
+}
+
+function urlB64ToUint8Array(b64) {
+  const padding = '='.repeat((4 - (b64.length % 4)) % 4);
+  const base64 = (b64 + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+
+async function ensurePushSubscribed() {
+  if (!swReg) return null;
+
+  // Always fetch the server's CURRENT VAPID public key.
+  const { public_key } = await fetch('/api/push/vapid-public-key').then(r => r.json());
+  const wantedKey = urlB64ToUint8Array(public_key);
+
+  let sub = await swReg.pushManager.getSubscription();
+
+  // If we have a subscription but it was registered with a different key
+  // (because we rotated VAPID keys server-side), unsubscribe and re-create.
+  if (sub) {
+    const haveKey = sub.options && sub.options.applicationServerKey
+                  ? new Uint8Array(sub.options.applicationServerKey)
+                  : null;
+    const stale = !haveKey
+               || haveKey.length !== wantedKey.length
+               || !haveKey.every((b, i) => b === wantedKey[i]);
+    if (stale) {
+      console.log('[push] stale subscription, re-subscribing with current VAPID key');
+      try { await sub.unsubscribe(); } catch (_) {}
+      sub = null;
+    }
+  }
+
+  if (!sub) {
+    sub = await swReg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: wantedKey,
+    });
+  }
+
+  await fetch('/api/push/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user: currentUser, subscription: sub.toJSON() }),
+  });
+  return sub;
+}
+
+async function requestPushPermission() {
+  if (!PUSH_SUPPORTED) {
+    toast('הדפדפן לא תומך בהתראות');
+    return false;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') {
+    toast('ההתראות לא הופעלו');
+    return false;
+  }
+  await ensurePushSubscribed();
+  toast('התראות הופעלו ✓');
+  return true;
+}
+
+// When the user picks the "🔔 התראה" chip but hasn't granted permission yet,
+// trigger the permission flow automatically.
+async function maybePromptForPushOnSelect(channel) {
+  if (channel !== 'push') return;
+  if (!PUSH_SUPPORTED) return;
+  if (Notification.permission === 'default') {
+    await requestPushPermission();
+  } else if (Notification.permission === 'granted') {
+    // Just make sure the server still has us on file under the current user.
+    ensurePushSubscribed().catch(e => console.warn('subscribe sync failed:', e));
+  }
+}
+
+// Hook into setChannel: when push is picked, ensure we're subscribed.
+const _origSetChannel = setChannel;
+setChannel = function(ch) {
+  _origSetChannel(ch);
+  maybePromptForPushOnSelect(ch);
+};
+// IMPORTANT: do NOT re-subscribe when the user toggle changes. The toggle is
+// for VIEWING someone's reminders; this device's push subscription stays bound
+// to whoever was active when 🔔 was last explicitly tapped (or page-load).
+// (Earlier behaviour clobbered Dor's subscription whenever he peeked at
+// Shimrit's tab.)
+</script>
+</body>
+</html>

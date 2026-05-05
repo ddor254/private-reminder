@@ -1,0 +1,13 @@
+flask>=3.0
+openai>=1.40
+apscheduler>=3.10
+sqlalchemy>=2.0
+python-dotenv>=1.0
+pyopenssl>=24.0
+# Hebrew TTS fallback (used by the voice_note channel if macOS Carmit voice isn't available)
+edge-tts>=6.1
+# Web Push notifications (the 'push' channel — native Android/iOS-PWA notifications)
+# We sign VAPID JWTs ourselves with `cryptography`, but pywebpush's WebPusher
+# class is the cleanest way to handle the ECE payload encryption + POST.
+pywebpush>=1.14,<2.0
+cryptography>=42.0
